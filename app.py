@@ -297,23 +297,21 @@ def get_60_40_signal(data, is_lev, rsi_th, b_l1, b_l3, v_shrink, v_break, budget
 
 # ================= 7. 歷史回測引擎 (支援 10~20 年真實數據模擬) =================
 @st.cache_data(ttl=3600)
-def run_tmf_historical_backtest(years_back=20, stop_pts=300):
-    # 下載最長歷史台股加權指數數據
+def run_tmf_historical_backtest(years_back=20, stop_pct=2.5):
     df = yf.Ticker("^TWII").history(period="max")
     if df.empty:
         return None, None
     
-    # 篩選指定回測年數
     cutoff_date = df.index[-1] - pd.DateOffset(years=years_back)
     df = df[df.index >= cutoff_date].copy()
     
-    # 計算回測所需均線與波動指標
     df['pct_chg'] = df['Close'].pct_change() * 100
+    df['ma5'] = df['Close'].rolling(5).mean()
     df['ma10'] = df['Close'].rolling(10).mean()
     df['ma20'] = df['Close'].rolling(20).mean()
     df['ma60'] = df['Close'].rolling(60).mean()
-    df['ma60_prev5'] = df['ma60'].shift(5)
-    df['ma100'] = df['Close'].rolling(100).mean() # 20週線
+    df['ma60_prev10'] = df['ma60'].shift(10)
+    df['ma100'] = df['Close'].rolling(100).mean()
     
     df['bias_60d'] = (df['Close'] - df['ma60']) / df['ma60'] * 100
     df['bias_20w'] = (df['Close'] - df['ma100']) / df['ma100'] * 100
@@ -329,7 +327,7 @@ def run_tmf_historical_backtest(years_back=20, stop_pts=300):
     entry_date = None
     entry_price = 0.0
     entry_reason = ""
-    max_fav_pts = 0.0
+    max_fav_pct = 0.0
     
     equity_curve = []
     cum_pts = 0.0
@@ -342,49 +340,48 @@ def run_tmf_historical_backtest(years_back=20, stop_pts=300):
         low_p = row['Low']
         
         if not in_position:
-            # 軌道 A 歷史代理：單日恐慌重挫 <= -3.2% 且跌破月線 (代表突發黑天鵝急殺)
-            cond_black_swan = (row['pct_chg'] <= -3.2) and (close_p < row['ma20']) and (row['bias_20w'] > -12.0)
-            # 軌道 B：空方確立 (破季線2% + 月季線死叉 + 季線下彎 + 20週負乖離未超跌-10%防追空)
-            cond_bear = (row['bias_60d'] <= -2.0) and (row['ma20'] < row['ma60']) and (row['ma60'] < row['ma60_prev5']) and (row['bias_20w'] > -10.0)
+            # 軌道 A 優化：真正的系統性黑天鵝 (單日重挫 <= -4.2% 且直接跌破季線)
+            cond_black_swan = (row['pct_chg'] <= -4.2) and (close_p < row['ma60']) and (row['bias_20w'] > -12.0)
+            # 軌道 B 優化：嚴格空頭排列確立 (破季線3% + 短中長均線空頭排列 + 季線連續10日下彎 + 20週線未超跌)
+            cond_bear = (row['bias_60d'] <= -3.0) and (row['ma5'] < row['ma20'] < row['ma60']) and (row['ma60'] < row['ma60_prev10']) and (row['bias_20w'] > -10.0)
             
             if cond_black_swan or cond_bear:
                 in_position = True
                 entry_date = date_str
                 entry_price = close_p
-                max_fav_pts = 0.0
-                entry_reason = "🚨黑天鵝急殺破月線" if cond_black_swan else "🟠季線空方架構確立"
+                max_fav_pct = 0.0
+                entry_reason = "🚨黑天鵝重挫破季線" if cond_black_swan else "🟠均線空頭排列確立"
         else:
-            # 更新持倉期間最大有利點數
-            current_fav = entry_price - low_p
-            if current_fav > max_fav_pts:
-                max_fav_pts = current_fav
+            # 改用百分比計算最大有利幅度與動態停損 (適應 6,000 點到 40,000 點不同時代)
+            current_fav_pct = (entry_price - low_p) / entry_price * 100
+            if current_fav_pct > max_fav_pct:
+                max_fav_pct = current_fav_pct
                 
-            # 計算動態停損/保本/移動鎖盈價位
-            stop_price = entry_price + stop_pts
+            stop_price = entry_price * (1 + stop_pct / 100)
             exit_reason = ""
             exit_price = close_p
             
-            if max_fav_pts >= 1500:
-                stop_price = entry_price - (max_fav_pts * 0.7)
-            elif max_fav_pts >= 600:
+            if max_fav_pct >= 6.0:
+                # 獲利達 6% 以上，啟動回吐 30% 移動鎖盈
+                stop_price = entry_price * (1 - (max_fav_pct * 0.7) / 100)
+            elif max_fav_pct >= 3.0:
+                # 獲利達 3% 以上，停損移至進場成本價保本
                 stop_price = entry_price
                 
-            # 1. 檢查盤中是否觸及停損/保本/移動鎖盈線
             if high_p >= stop_price:
                 exit_price = stop_price
-                if max_fav_pts >= 1500:
-                    exit_reason = "💰移動鎖盈出場(回吐30%)"
-                elif max_fav_pts >= 600:
+                if max_fav_pct >= 6.0:
+                    exit_reason = "💰移動鎖盈出場(保底70%利潤)"
+                elif max_fav_pct >= 3.0:
                     exit_reason = "🛡️保本單平倉出場"
                 else:
-                    exit_reason = "⚪觸及硬性停損出場"
-            # 2. 檢查收盤是否站回月線之上，或出現價穩量縮不破低
+                    exit_reason = f"⚪觸及 {stop_pct}% 停損出場"
             elif close_p > row['ma20']:
                 exit_price = close_p
                 exit_reason = "🟢大盤重新站回月線平倉"
-            elif (close_p > row['ma10']) and (row['low_3d'] >= row['prev_20d_low']) and (row['vol_3d'] <= row['vol_ma20'] * 0.7):
+            elif (close_p > row['ma10']) and (row['low_3d'] >= row['prev_20d_low']) and (row['vol_3d'] <= row['vol_ma20'] * 0.65):
                 exit_price = close_p
-                exit_reason = "🟢量縮止穩不破低平倉"
+                exit_reason = "🟢價穩量縮不破低平倉"
                 
             if exit_reason:
                 pnl_pts = entry_price - exit_price
@@ -404,7 +401,6 @@ def run_tmf_historical_backtest(years_back=20, stop_pts=300):
         equity_curve.append({"Date": df.index[i], "Cum_TWD": cum_pts * 10, "Index": close_p})
         
     return pd.DataFrame(trades), pd.DataFrame(equity_curve)
-
 
 # ================= 8. 主畫面渲染與分頁導覽 =================
 st.title("🛡️ 現貨60/40 ＋ 微台避險終極戰情室")
@@ -528,7 +524,7 @@ with tab_backtest:
     bt_years = st.radio("選擇回測時間跨度：", [5, 10, 20], index=2, horizontal=True, format_func=lambda x: f"過去 {x} 年")
     
     with st.spinner("正在運算歷史大盤回測數據..."):
-        df_trades, df_eq = run_tmf_historical_backtest(years_back=bt_years, stop_pts=tmf_stop_pts)
+                df_trades, df_eq = run_tmf_historical_backtest(years_back=bt_years, stop_pct=2.5)
         
     if df_trades is not None and not df_trades.empty:
         total_trades = len(df_trades)
