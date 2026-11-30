@@ -306,20 +306,14 @@ def run_tmf_historical_backtest(years_back=20, stop_pct=2.5):
     df = df[df.index >= cutoff_date].copy()
     
     df['pct_chg'] = df['Close'].pct_change() * 100
-    df['ma5'] = df['Close'].rolling(5).mean()
     df['ma10'] = df['Close'].rolling(10).mean()
     df['ma20'] = df['Close'].rolling(20).mean()
     df['ma60'] = df['Close'].rolling(60).mean()
     df['ma60_prev10'] = df['ma60'].shift(10)
     df['ma100'] = df['Close'].rolling(100).mean()
     
-    df['bias_60d'] = (df['Close'] - df['ma60']) / df['ma60'] * 100
+    df['bias_20d'] = (df['Close'] - df['ma20']) / df['ma20'] * 100
     df['bias_20w'] = (df['Close'] - df['ma100']) / df['ma100'] * 100
-    df['vol_ma20'] = df['Volume'].rolling(20).mean()
-    df['vol_3d'] = df['Volume'].rolling(3).mean()
-    df['low_3d'] = df['Low'].rolling(3).min()
-    df['prev_20d_low'] = df['Low'].rolling(20).min().shift(1)
-    
     df = df.dropna().copy()
     
     trades = []
@@ -327,61 +321,48 @@ def run_tmf_historical_backtest(years_back=20, stop_pct=2.5):
     entry_date = None
     entry_price = 0.0
     entry_reason = ""
-    max_fav_pct = 0.0
     
     equity_curve = []
     cum_pts = 0.0
     
     for i in range(1, len(df)):
         row = df.iloc[i]
+        prev_row = df.iloc[i-1]
         date_str = df.index[i].strftime("%Y-%m-%d")
         close_p = row['Close']
         high_p = row['High']
         low_p = row['Low']
         
         if not in_position:
-            # 軌道 A 優化：真正的系統性黑天鵝 (單日重挫 <= -4.2% 且直接跌破季線)
-            cond_black_swan = (row['pct_chg'] <= -4.2) and (close_p < row['ma60']) and (row['bias_20w'] > -12.0)
-            # 軌道 B 優化：嚴格空頭排列確立 (破季線3% + 短中長均線空頭排列 + 季線連續10日下彎 + 20週線未超跌)
-            cond_bear = (row['bias_60d'] <= -3.0) and (row['ma5'] < row['ma20'] < row['ma60']) and (row['ma60'] < row['ma60_prev10']) and (row['bias_20w'] > -10.0)
-            
-            if cond_black_swan or cond_bear:
+            # 1. 確認中期空頭結構：月線在季線之下 + 季線連續10日下彎 + 20週線未極端超跌
+            is_bear_trend = (row['ma20'] < row['ma60']) and (row['ma60'] < row['ma60_prev10']) and (row['bias_20w'] > -10.0)
+            # 2. 高勝率進場點：空頭趨勢中，指數反彈靠近月線壓力區 (-1.5% ~ +0.8%) 且今日收黑轉弱 (pct_chg < -0.5%)
+            is_pullback_short = is_bear_trend and (-1.5 <= row['bias_20d'] <= 0.8) and (row['pct_chg'] <= -0.5)
+            # 3. 重大黑天鵝暴跌日 (單日重挫 <= -4.5% 破季線)
+            is_crash_short = (row['pct_chg'] <= -4.5) and (close_p < row['ma60']) and (row['bias_20w'] > -12.0)
+
+            if is_pullback_short or is_crash_short:
                 in_position = True
                 entry_date = date_str
                 entry_price = close_p
-                max_fav_pct = 0.0
-                entry_reason = "🚨黑天鵝重挫破季線" if cond_black_swan else "🟠均線空頭排列確立"
+                entry_reason = "🎯空頭反彈月線遇壓放空" if is_pullback_short else "🚨極端黑天鵝重挫放空"
         else:
-            # 改用百分比計算最大有利幅度與動態停損 (適應 6,000 點到 40,000 點不同時代)
-            current_fav_pct = (entry_price - low_p) / entry_price * 100
-            if current_fav_pct > max_fav_pct:
-                max_fav_pct = current_fav_pct
-                
-            stop_price = entry_price * (1 + stop_pct / 100)
+            # 高勝率目標停利：空單獲利達 3.5% 主動落袋為安 (可依需求調整為 3.0% ~ 4.5%)
+            take_profit_price = entry_price * (1 - 0.035)
+            # 結構破壞停損：指數強勢突破季線(60MA) 1.5% 以上，或觸及最大風險上限 3.5%
+            stop_loss_price = min(row['ma60'] * 1.015, entry_price * 1.035)
+            
             exit_reason = ""
             exit_price = close_p
             
-            if max_fav_pct >= 6.0:
-                # 獲利達 6% 以上，啟動回吐 30% 移動鎖盈
-                stop_price = entry_price * (1 - (max_fav_pct * 0.7) / 100)
-            elif max_fav_pct >= 3.0:
-                # 獲利達 3% 以上，停損移至進場成本價保本
-                stop_price = entry_price
-                
-            if high_p >= stop_price:
-                exit_price = stop_price
-                if max_fav_pct >= 6.0:
-                    exit_reason = "💰移動鎖盈出場(保底70%利潤)"
-                elif max_fav_pct >= 3.0:
-                    exit_reason = "🛡️保本單平倉出場"
-                else:
-                    exit_reason = f"⚪觸及 {stop_pct}% 停損出場"
-            elif close_p > row['ma20']:
-                exit_price = close_p
-                exit_reason = "🟢大盤重新站回月線平倉"
-            elif (close_p > row['ma10']) and (row['low_3d'] >= row['prev_20d_low']) and (row['vol_3d'] <= row['vol_ma20'] * 0.65):
-                exit_price = close_p
-                exit_reason = "🟢價穩量縮不破低平倉"
+            # 1. 盤中觸及 3.5% 目標停利線 (先檢查是否達成高勝率落袋目標)
+            if low_p <= take_profit_price:
+                exit_price = take_profit_price
+                exit_reason = "💰達成 3.5% 避險停利目標"
+            # 2. 盤中或收盤突破季線防線停損
+            elif high_p >= stop_loss_price:
+                exit_price = stop_loss_price
+                exit_reason = "⚪突破季線結構停損出場"
                 
             if exit_reason:
                 pnl_pts = entry_price - exit_price
