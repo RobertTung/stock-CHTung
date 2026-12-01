@@ -1,0 +1,31 @@
+name: Daily 15:00 Asset Snapshot
+
+on:
+  schedule:
+    # 每天台灣時間 15:00 (UTC 07:00) 週一至週五執行
+    - cron: '0 7 * * 1-5'
+  workflow_dispatch: # 支援在 GitHub 頁面手動一鍵測試執行
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install pandas yfinance requests
+      - name: Run 15:00 Asset Recorder
+        run: python record_daily.py
+      - name: Commit and push updated asset_history.csv
+        run: |
+          git config --global user.name "Asset Bot"
+          git config --global user.email "bot@://github.com"
+          git add asset_history.csv
+          git diff --quiet && git diff --staged --quiet || git commit -m "📊 每日 15:00 資產自動快照"
+          git push
