@@ -620,7 +620,7 @@ with tab_live:
     # 現貨部位計算
     rows = []
     tot_cost, tot_val, lev_val = 0, 0, 0
-        for item in [x for x in PORTFOLIO if x['curr'] == 'TWD' and x['yf_id'] != 'FUND_UPAMC']:
+    for item in [x for x in PORTFOLIO if x['curr'] == 'TWD' and x['yf_id'] != 'FUND_UPAMC']:
         d = analyze_ticker(item['yf_id'], breakout_days)
         cp = d['price'] if d else item['avg_cost']
         c_tot = item['avg_cost'] * item['shares']
