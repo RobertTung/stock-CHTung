@@ -42,7 +42,7 @@ with st.sidebar:
 
     st.divider()
     st.subheader("4. 現有現貨持股張數")
-    s_00685L = st.number_input("00685L 群益加權正2 (張)", value=485, step=1) * 1000
+    s_00685L = st.number_input("00685L 群益加權正2 (張)", value=565, step=1) * 1000
     s_00913 = st.number_input("00913 兆豐晶圓製造 (張)", value=43, step=1) * 1000
     s_00981A = st.number_input("00981A 主動統一增長 (張)", value=78, step=1) * 1000
     s_00980A = st.number_input("00980A 主動野村優選 (張)", value=50, step=1) * 1000
@@ -50,7 +50,7 @@ with st.sidebar:
 
 # ================= 3. 你的專屬持股清單 =================
 PORTFOLIO = [
-    {"id": "00685L", "yf_id": "00685L.TW", "name": "群益臺灣加權正2", "avg_cost": 7.90,  "shares": s_00685L, "is_lev": True},
+    {"id": "00685L", "yf_id": "00685L.TW", "name": "群益臺灣加權正2", "avg_cost": 7.79,  "shares": s_00685L, "is_lev": True},
     {"id": "00913",  "yf_id": "00913.TW",  "name": "兆豐台灣晶圓製造", "avg_cost": 48.78, "shares": s_00913,  "is_lev": False},
     {"id": "00981A", "yf_id": "00981A.TW", "name": "主動統一台股增長", "avg_cost": 19.97, "shares": s_00981A, "is_lev": False},
     {"id": "00980A", "yf_id": "00980A.TW", "name": "主動野村臺灣優選", "avg_cost": 17.57, "shares": s_00980A, "is_lev": False},
