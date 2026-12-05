@@ -42,17 +42,7 @@ with st.sidebar:
     vol_breakout_ratio = st.slider("右側帶量突破門檻 (均量倍數)", 1.1, 2.5, 1.3, 0.1)
     breakout_days = st.slider("右側頸線週期 (交易日)", 10, 40, 20, 5)
 
-# ================= 3. 台股純監控標的清單 (無個人庫存隱私) =================
-TW_WATCHLIST = [
-    {"id": "00685L", "yf_id": "00685L.TW", "name": "群益臺灣加權正2", "is_lev": True},
-    {"id": "00913",  "yf_id": "00913.TW",  "name": "兆豐台灣晶圓製造", "is_lev": False},
-    {"id": "00981A", "yf_id": "00981A.TW", "name": "主動統一台股增長", "is_lev": False},
-    {"id": "00980A", "yf_id": "00980A.TW", "name": "主動野村臺灣優選", "is_lev": False},
-    {"id": "00830",  "yf_id": "00830.TW",  "name": "國泰費城半導體",   "is_lev": False},
-    {"id": "0050",   "yf_id": "0050.TW",   "name": "元大台灣50",       "is_lev": False},
-]
-
-# ================= 4. 核心數據與指標計算模組 =================
+# ================= 3. 核心數據與指標計算模組 =================
 def calc_rsi(series, period=14):
     delta = series.diff()
     gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
@@ -146,7 +136,7 @@ def analyze_ticker(yf_ticker, b_days=20):
     except Exception:
         return None
 
-# ================= 5. 低頻率微台 (1口) 避險策略引擎 =================
+# ================= 4. 低頻率微台 (1口) 避險策略引擎 =================
 def get_tmf_hedge_signal(taiex_data, is_anomaly, has_short, entry_p, max_profit_pts, stop_pts, v_shrink):
     if not taiex_data:
         return "⚪ 大盤數據載入中", "請點擊重新整理", "#607D8B"
@@ -231,28 +221,26 @@ def get_tmf_hedge_signal(taiex_data, is_anomaly, has_short, entry_p, max_profit_
                 "#37474F"
             )
 
-# ================= 6. 現貨 60/40 策略引擎 =================
+# ================= 5. 現貨 60/40 策略引擎 =================
 def get_60_40_signal(data, is_lev, rsi_th, b_l1, b_l3, v_shrink, v_break, budget, is_anomaly_active):
     if not data:
         return "⚪ 載入中", "請點擊上方重新整理", "#888888"
 
     p = data['price']
-    mult = 1.6 if is_lev else 1.0
-    adj_b_l1 = b_l1 * mult
-    adj_b_l3 = b_l3 * mult
+    adj_b_l1 = b_l1
+    adj_b_l3 = b_l3
     batch_cash = budget * 0.2
-    est_shares = int(batch_cash // (p * 1000))
 
     if p > data['neckline'] and data['vol_surge'] >= v_break:
         return (
             f"🔥 【右側第2批 (20%)】帶量突破頸線 {data['neckline']}！",
-            f"量能達均量 {data['vol_surge']}倍，建議打出最後 20% ({batch_cash:,.0f}元 / 約 {est_shares} 張)",
+            f"量能達均量 {data['vol_surge']}倍，建議打出最後 20% ({batch_cash:,.0f}元)",
             "#FF1744"
         )
     elif p > data['ma10'] and data['no_new_low'] and data['vol_shrink'] <= v_shrink and p < data['ma20']:
         return (
             f"🟢 【右側第1批 (20%)】價穩量縮＋回測前低 {data['support']} 不破",
-            f"量縮至均量 {data['vol_shrink']}倍且站回10日線，建議投入右側首筆 20% ({batch_cash:,.0f}元 / 約 {est_shares} 張)",
+            f"量縮至均量 {data['vol_shrink']}倍且站回10日線，建議投入右側首筆 20% ({batch_cash:,.0f}元)",
             "#00E676"
         )
 
@@ -267,19 +255,19 @@ def get_60_40_signal(data, is_lev, rsi_th, b_l1, b_l3, v_shrink, v_break, budget
     if data['bias_20w'] <= adj_b_l3:
         return (
             f"🟠 【左側第3批 (20%)】極端超賣黃金坑 (20週乖離 {data['bias_20w']}%)",
-            f"左側 60% 最後一批！建議買進 {batch_cash:,.0f}元 (約 {est_shares} 張)",
+            f"左側 60% 最後一批！建議買進 {batch_cash:,.0f}元",
             "#FF9100"
         )
     elif p <= data['ma60'] and data['rsi14'] <= (rsi_th - 4):
         return (
             f"🟣 【左側第2批 (20%)】回測季線 ({data['ma60']}) 且 RSI={data['rsi14']}",
-            f"觸及中期支撐，建議分批加碼第2筆 20% ({batch_cash:,.0f}元 / 約 {est_shares} 張)",
+            f"觸及中期支撐，建議分批加碼第2筆 20% ({batch_cash:,.0f}元)",
             "#D500F9"
         )
     elif data['bias_20d'] <= adj_b_l1 and data['rsi14'] <= rsi_th:
         return (
             f"🔵 【左側第1批 (20%)】跌破月線進入超賣區 (月乖離 {data['bias_20d']}%)",
-            f"啟動左側摸底首筆試單 20% ({batch_cash:,.0f}元 / 約 {est_shares} 張)",
+            f"啟動左側摸底首筆試單 20% ({batch_cash:,.0f}元)",
             "#2979FF"
         )
 
@@ -290,7 +278,7 @@ def get_60_40_signal(data, is_lev, rsi_th, b_l1, b_l3, v_shrink, v_break, budget
         "#78909C"
     )
 
-# ================= 7. 歷史回測引擎 (支援 10~20 年真實數據模擬) =================
+# ================= 6. 歷史回測引擎 (支援 10~20 年真實數據模擬) =================
 @st.cache_data(ttl=3600)
 def run_tmf_historical_backtest(years_back=20, stop_pct=2.2):
     df = yf.Ticker("^TWII").history(period="max")
@@ -390,7 +378,7 @@ def run_tmf_historical_backtest(years_back=20, stop_pct=2.2):
         
     return pd.DataFrame(trades), pd.DataFrame(equity_curve)
 
-# ================= 8. 主畫面渲染與分頁導覽 =================
+# ================= 7. 主畫面渲染與分頁導覽 =================
 st.title("🛡️ 現貨60/40 ＋ 微台避險終極戰情室")
 st.caption(f"更新時間：{datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')}｜低頻率尾端保險 ＋ 左右側金字塔建倉")
 
@@ -448,35 +436,26 @@ with tab_live:
     </div>
     """, unsafe_allow_html=True)
 
-    # 頂部預算基準提示 (純試算，無個人庫存)
-    st.info(f"💵 **目前 60/40 單批建倉預算基準 (20%)**：**${dry_powder*0.2:,.0f} 元**（總預備金 ${dry_powder:,.0f} 元，可於左上角側邊欄調整）")
+    # 頂部大盤核心數據與操作建議 (取代原本的個股清單)
+    if taiex_d:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("🇹🇼 加權指數現價", f"{taiex_d['price']:,.0f}", f"{taiex_d['day_chg']:+.2f}%")
+        c2.metric("📏 20日月線 / 60日季線", f"{taiex_d['ma20']:,.0f} / {taiex_d['ma60']:,.0f}", f"季線乖離 {taiex_d['bias_60d']:+.1f}%")
+        c3.metric("🧭 20週線 (百日防線)", f"{taiex_d['ma20w']:,.0f}", f"20週乖離 {taiex_d['bias_20w']:+.1f}%")
+        c4.metric("📊 RSI(14) / 量比", f"RSI {taiex_d['rsi14']}", f"3日均量比 {taiex_d['vol_shrink']}x")
 
-    # 台股核心標的 60/40 策略卡片
-    rows = []
-    for item in TW_WATCHLIST:
-        d = analyze_ticker(item['yf_id'], breakout_days)
-        cp = d['price'] if d else 0
-        chg = d['day_chg'] if d else 0
-        sig, adv, col = get_60_40_signal(d, item['is_lev'], rsi_oversold, bias_l1, bias_l3, vol_shrink_ratio, vol_breakout_ratio, dry_powder, is_anomaly_active)
-        rows.append({**item, "cp": cp, "chg": chg, "sig": sig, "adv": adv, "col": col, "d": d})
+    st.divider()
+    st.subheader("📢 今日大盤最終操作建議（現貨／加權正2 60/40 策略）")
 
-        tech_line = f"RSI: {d['rsi14']} | 量比: {d['vol_shrink']}x | 頸線: {d['neckline']} | 前低: {d['support']} | 20週乖離: {d['bias_20w']:+.1f}%" if d else "載入中"
-        chg_color = '#FF5252' if chg > 0 else '#00E676'
-        st.markdown(f"""
-        <div style="background-color:#161B22; padding:16px; border-radius:12px; border-left: 6px solid {col}; margin-bottom:14px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <span style="font-size:18px; font-weight:bold; color:#FFFFFF;">{item['id']} {item['name']}</span>
-                <span style="font-size:16px; font-weight:bold; color:{chg_color};">
-                    {cp} ({chg:+.2f}%)
-                </span>
-            </div>
-            <div style="margin-top:8px; font-size:15px; font-weight:bold; color:{col};">{sig}</div>
-            <div style="font-size:13px; color:#E0E0E0; margin-top:4px;">👉 {adv}</div>
-            <div style="font-size:12px; color:#90CAF9; margin-top:8px; background-color:#0D1117; padding:6px 10px; border-radius:6px;">
-                📊 盤中指標：{tech_line}
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+    spot_sig, spot_adv, spot_col = get_60_40_signal(
+        taiex_d, False, rsi_oversold, bias_l1, bias_l3, vol_shrink_ratio, vol_breakout_ratio, dry_powder, is_anomaly_active
+    )
+    st.markdown(f"""
+    <div style="background-color:#161B22; border:2px solid {spot_col}; border-radius:12px; padding:18px; margin-bottom:16px;">
+        <div style="font-size:18px; font-weight:bold; color:{spot_col};">{spot_sig}</div>
+        <div style="font-size:14px; color:#FFFFFF; margin-top:6px;">👉 {spot_adv}</div>
+    </div>
+    """, unsafe_allow_html=True)
 
 # -------------------- 分頁 2：20年歷史回測驗證 --------------------
 with tab_backtest:
@@ -524,18 +503,19 @@ with tab_backtest:
 
 # -------------------- 分頁 3：技術防線線圖 --------------------
 with tab_chart:
-    st.subheader("📈 個股與 ETF 頸線突破、前低支撐線圖")
-    sel = st.selectbox("選擇標的檢視關鍵價位：", [f"{r['id']} {r['name']}" for r in rows])
-    target = next(r for r in rows if f"{r['id']} {r['name']}" == sel)
-
-    if target['d'] is not None:
-        df_h = target['d']['hist']
+    st.subheader("📈 臺灣加權指數 (^TWII) 頸線突破、前低支撐與均線圖")
+    if taiex_d and taiex_d['hist'] is not None:
+        df_h = taiex_d['hist'].copy()
+        df_h['MA20'] = df_h['Close'].rolling(20).mean()
+        df_h['MA60'] = df_h['Close'].rolling(60).mean()
         fig = go.Figure()
         fig.add_trace(go.Candlestick(
             x=df_h.index, open=df_h['Open'], high=df_h['High'], low=df_h['Low'], close=df_h['Close'],
-            name='日K線', increasing_line_color='#FF5252', decreasing_line_color='#00E676'
+            name='加權指數', increasing_line_color='#FF5252', decreasing_line_color='#00E676'
         ))
-        fig.add_hline(y=target['d']['neckline'], line_dash="dash", line_color="#FF9100", annotation_text=f"右側突破頸線 {target['d']['neckline']}")
-        fig.add_hline(y=target['d']['support'], line_dash="dash", line_color="#2979FF", annotation_text=f"回測防守前低 {target['d']['support']}")
-        fig.update_layout(height=380, margin=dict(t=20, b=20, l=10, r=10), xaxis_rangeslider_visible=False)
+        fig.add_trace(go.Scatter(x=df_h.index, y=df_h['MA20'], name='20日月線', line=dict(color='#FFD740', width=1.5)))
+        fig.add_trace(go.Scatter(x=df_h.index, y=df_h['MA60'], name='60日季線', line=dict(color='#00B0FF', width=1.8)))
+        fig.add_hline(y=taiex_d['neckline'], line_dash="dash", line_color="#FF9100", annotation_text=f"右側突破頸線 {taiex_d['neckline']:,.0f}")
+        fig.add_hline(y=taiex_d['support'], line_dash="dash", line_color="#2979FF", annotation_text=f"回測防守前低 {taiex_d['support']:,.0f}")
+        fig.update_layout(height=400, margin=dict(t=20, b=20, l=10, r=10), xaxis_rangeslider_visible=False)
         st.plotly_chart(fig, use_container_width=True)
