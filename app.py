@@ -1,11 +1,7 @@
-import os
-import re
-import requests
 import streamlit as st
 import pandas as pd
 import numpy as np
 import yfinance as yf
-import plotly.express as px
 import plotly.graph_objects as go
 from datetime import datetime, timezone, timedelta
 
@@ -19,14 +15,10 @@ st.set_page_config(
     initial_sidebar_state="collapsed" # 手機預設收合側邊欄，單手操作最流暢
 )
 
-# ================= 2. 側邊欄：全方位參數與持倉控制台 =================
+# ================= 2. 側邊欄：全方位參數與風控控制台 =================
 with st.sidebar:
     st.header("⚙️ 戰情室與風控控制台")
     
-        
-    st.subheader("0. 基金淨值微調")
-    manual_benteng_nav = st.number_input("統一奔騰基金淨值 (備援用)", min_value=100.0, max_value=3000.0, value=741.47, step=0.5)
-
     st.subheader("1. 微台指 (1口) 空方避險狀態")
     has_tmf_short = st.toggle("目前持有「1口微台空單」", value=False, help="若已建立空單請開啟，系統將切換為監控解除避險/停損點")
     tmf_entry_price = st.number_input("微台空單進場點位", min_value=5000, max_value=60000, value=39500, step=10)
@@ -50,86 +42,17 @@ with st.sidebar:
     vol_breakout_ratio = st.slider("右側帶量突破門檻 (均量倍數)", 1.1, 2.5, 1.3, 0.1)
     breakout_days = st.slider("右側頸線週期 (交易日)", 10, 40, 20, 5)
 
-    st.divider()
-    st.subheader("4. 現有現貨持股張數")
-    s_00685L = st.number_input("00685L 群益加權正2 (張)", value=565, step=1) * 1000
-    s_00913 = st.number_input("00913 兆豐晶圓製造 (張)", value=43, step=1) * 1000
-    s_00981A = st.number_input("00981A 主動統一增長 (張)", value=78, step=1) * 1000
-    s_00980A = st.number_input("00980A 主動野村優選 (張)", value=50, step=1) * 1000
-    s_00830 = st.number_input("00830 國泰費城半導體 (張)", value=2, step=1) * 1000
-
-# ================= 3. 你的專屬持股清單 =================
-PORTFOLIO = [
-    # 兆豐證券 (TWD)
-    {"broker": "兆豐證券", "id": "00685L", "yf_id": "00685L.TW", "name": "群益臺灣加權正2", "avg_cost": 7.79,   "shares": s_00685L, "curr": "TWD", "is_lev": True},
-    {"broker": "兆豐證券", "id": "00913",  "yf_id": "00913.TW",  "name": "兆豐台灣晶圓製造", "avg_cost": 48.78,  "shares": s_00913,  "curr": "TWD", "is_lev": False},
-    {"broker": "兆豐證券", "id": "00981A", "yf_id": "00981A.TW", "name": "主動統一台股增長", "avg_cost": 19.97,  "shares": s_00981A, "curr": "TWD", "is_lev": False},
-    {"broker": "兆豐證券", "id": "00980A", "yf_id": "00980A.TW", "name": "主動野村臺灣優選", "avg_cost": 17.57,  "shares": s_00980A, "curr": "TWD", "is_lev": False},
-    {"broker": "兆豐證券", "id": "00830",  "yf_id": "00830.TW",  "name": "國泰費城半導體",   "avg_cost": 61.10,  "shares": s_00830,  "curr": "TWD", "is_lev": False},
-    # 永豐證券 SinoPac (TWD)
-    {"broker": "永豐證券", "id": "00981A", "yf_id": "00981A.TW", "name": "主動統一台股增長(零)", "avg_cost": 21.58, "shares": 1567,   "curr": "TWD", "is_lev": False},
-    {"broker": "永豐證券", "id": "0050",   "yf_id": "0050.TW",   "name": "元大台灣50(零)",   "avg_cost": 59.16,  "shares": 574,    "curr": "TWD", "is_lev": False},
-    {"broker": "永豐證券", "id": "統一奔騰", "yf_id": "FUND_UPAMC", "name": "統一奔騰基金",    "avg_cost": 741.47, "shares": 269.74, "curr": "TWD", "is_lev": False},
-    # Firstrade 第一證券 (USD)
-    {"broker": "Firstrade", "id": "MU",   "yf_id": "MU",        "name": "Micron RSU",       "avg_cost": 0.01,   "shares": 5.947,  "curr": "USD", "is_lev": False},
-    {"broker": "Firstrade", "id": "MUU",  "yf_id": "MUU",       "name": "Direxion 2X MU",   "avg_cost": 28.87,  "shares": 1415,   "curr": "USD", "is_lev": True},
-    {"broker": "Firstrade", "id": "SOXL", "yf_id": "SOXL",      "name": "Direxion 3X Semi", "avg_cost": 178.61, "shares": 581,    "curr": "USD", "is_lev": True},
+# ================= 3. 台股純監控標的清單 (無個人庫存隱私) =================
+TW_WATCHLIST = [
+    {"id": "00685L", "yf_id": "00685L.TW", "name": "群益臺灣加權正2", "is_lev": True},
+    {"id": "00913",  "yf_id": "00913.TW",  "name": "兆豐台灣晶圓製造", "is_lev": False},
+    {"id": "00981A", "yf_id": "00981A.TW", "name": "主動統一台股增長", "is_lev": False},
+    {"id": "00980A", "yf_id": "00980A.TW", "name": "主動野村臺灣優選", "is_lev": False},
+    {"id": "00830",  "yf_id": "00830.TW",  "name": "國泰費城半導體",   "is_lev": False},
+    {"id": "0050",   "yf_id": "0050.TW",   "name": "元大台灣50",       "is_lev": False},
 ]
 
 # ================= 4. 核心數據與指標計算模組 =================
-@st.cache_data(ttl=300)
-def get_fx_rate():
-    try:
-        t = yf.Ticker("TWD=X")
-        p = t.fast_info.last_price
-        if p and p > 20:
-            return round(float(p), 3)
-        h = t.history(period="5d")
-        return round(float(h['Close'].iloc[-1]), 3)
-    except Exception:
-        return 32.5
-
-@st.cache_data(ttl=600)
-def fetch_upamc_nav(fallback):
-    try:
-        url = "https://moneydj.com"
-        res = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
-        res.encoding = "big5"
-        match = re.search(r'最新淨值.*?(\d{3,4}\.\d{2})', res.text, re.S)
-        if match:
-            return float(match.group(1))
-    except Exception:
-        pass
-    return fallback
-
-@st.cache_data(ttl=3600)
-def build_reconstructed_history(fx_now):
-    real_df = pd.read_csv("asset_history.csv") if os.path.exists("asset_history.csv") else pd.DataFrame()
-    tickers = ["00685L.TW", "00913.TW", "00980A.TW", "00830.TW", "0050.TW", "MU", "MUU", "SOXL", "TWD=X"]
-    hist_close = yf.download(tickers, period="2y", progress=False)['Close']
-    if hist_close.empty:
-        return real_df
-    hist_close = hist_close.ffill().bfill()
-    fx_s = hist_close["TWD=X"] if "TWD=X" in hist_close else fx_now
-    tw_series = (
-        hist_close["00685L.TW"] * 485000 + hist_close["00913.TW"] * 43000 +
-        hist_close["00980A.TW"] * 50000 + hist_close["00830.TW"] * 2000 +
-        hist_close["0050.TW"] * 574 + (78000 + 1567) * 20.0 + 269.74 * 741.47
-    )
-    us_series = (hist_close["MU"] * 5.947 + hist_close["MUU"] * 1415 + hist_close["SOXL"] * 581) * fx_s
-    sim_df = pd.DataFrame({
-        "Date": hist_close.index.strftime("%Y-%m-%d"),
-        "Total_TWD": (tw_series + us_series).round(0),
-        "TW_Assets_TWD": tw_series.round(0),
-        "US_Assets_TWD": us_series.round(0),
-        "Source": "歷史模擬還原"
-    }).dropna()
-    if not real_df.empty:
-        real_df["Source"] = "每日15:00真實快照"
-        sim_df = sim_df[~sim_df["Date"].isin(real_df["Date"])]
-        return pd.concat([sim_df, real_df[["Date", "Total_TWD", "TW_Assets_TWD", "US_Assets_TWD", "Source"]]], ignore_index=True).sort_values("Date")
-    return sim_df
-
 def calc_rsi(series, period=14):
     delta = series.diff()
     gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
@@ -162,9 +85,6 @@ def check_anomaly_regime(shock_th, vix_th):
 
 @st.cache_data(ttl=60)
 def analyze_ticker(yf_ticker, b_days=20):
-    if yf_ticker == "FUND_UPAMC":
-        return {"price": fetch_upamc_nav(manual_benteng_nav), "day_chg": 0.0, "is_fund": True, "hist": None}
-
     try:
         ticker = yf.Ticker(yf_ticker)
         hist = ticker.history(period="1y")
@@ -295,7 +215,7 @@ def get_tmf_hedge_signal(taiex_data, is_anomaly, has_short, entry_p, max_profit_
             )
         elif is_oversold_chase_lock:
             return (
-                "🔒 【防追空保護鎖定】空方確立但短線已超跌 (20週乖離 {bias_20w:.1f}%)",
+                f"🔒 【防追空保護鎖定】空方確立但短線已超跌 (20週乖離 {bias_20w:.1f}%)",
                 "為避免空在恐慌地板上，放棄啟動微台空單，改為專注觀察下方現貨 60% 左側分批低接買點！",
                 "#2979FF"
             )
@@ -472,103 +392,14 @@ def run_tmf_historical_backtest(years_back=20, stop_pct=2.2):
 
 # ================= 8. 主畫面渲染與分頁導覽 =================
 st.title("🛡️ 現貨60/40 ＋ 微台避險終極戰情室")
-st.caption(f"更新時間：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}｜低頻率尾端保險 ＋ 左右側金字塔建倉")
+st.caption(f"更新時間：{datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')}｜低頻率尾端保險 ＋ 左右側金字塔建倉")
 
-# 四大分頁切換 (新增跨市場資產總覽與日/月/年折線圖)
-fx_rate = get_fx_rate()
-
-tot_cost_twd, tot_val_twd, tw_val_twd, us_val_twd, lev_val_twd = 0.0, 0.0, 0.0, 0.0, 0.0
-all_rows = []
-for item in PORTFOLIO:
-    d_item = analyze_ticker(item['yf_id'], breakout_days)
-    cp_item = d_item['price'] if d_item else item['avg_cost']
-    rate = fx_rate if item['curr'] == "USD" else 1.0
-    c_twd = item['avg_cost'] * item['shares'] * rate
-    m_twd = cp_item * item['shares'] * rate
-    tot_cost_twd += c_twd
-    tot_val_twd += m_twd
-    if item['curr'] == "TWD":
-        tw_val_twd += m_twd
-    else:
-        us_val_twd += m_twd
-    if item['is_lev']:
-        lev_val_twd += m_twd
-    all_rows.append({
-        **item, "cp": cp_item, "chg": d_item['day_chg'] if d_item else 0.0,
-        "m_twd": m_twd, "prof_twd": m_twd - c_twd,
-        "prof_pct": ((m_twd - c_twd) / c_twd * 100 if c_twd > 0 else 0),
-        "d": d_item
-    })
-
-tab_asset, tab_live, tab_backtest, tab_chart = st.tabs([
-    "💎 資產總覽與折線圖",
+# 三大分頁切換 (純市場策略與回測模式)
+tab_live, tab_backtest, tab_chart = st.tabs([
     "🎯 盤中即時戰情", 
     "📊 20年歷史回測驗證", 
     "📈 持股防線線圖"
 ])
-
-with tab_asset:
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("💰 跨市場總資產 (台幣)", f"${tot_val_twd:,.0f}", f"{tot_val_twd - tot_cost_twd:+,.0f} ({(tot_val_twd - tot_cost_twd)/tot_cost_twd*100:+.2f}%)")
-    c2.metric("🇹🇼 台股 (兆豐+永豐)", f"${tw_val_twd:,.0f}", f"佔比 {tw_val_twd/tot_val_twd*100:.1f}%")
-    c3.metric("🇺🇸 美股 (Firstrade)", f"${us_val_twd:,.0f}", f"匯率 {fx_rate} ({us_val_twd/tot_val_twd*100:.1f}%)")
-    c4.metric("⚡ 槓桿ETF總佔比", f"{lev_val_twd/tot_val_twd*100:.1f}%", f"市值 ${lev_val_twd:,.0f}")
-
-    col_t1, col_t2 = st.columns([3, 1])
-    with col_t1:
-        timeframe = st.radio("📅 切換資產折線圖週期 (每日15:00基準)：", ["日線", "月線", "年線"], horizontal=True)
-    with col_t2:
-        if st.button("📸 立即手動補記一筆資產"):
-            now_str = datetime.now(TW_TZ).strftime("%Y-%m-%d")
-            time_str = datetime.now(TW_TZ).strftime("%Y-%m-%d %H:%M")
-            new_snap = pd.DataFrame([{
-                "Date": now_str, "Recorded_At": time_str,
-                "Total_TWD": round(tot_val_twd, 0), "TW_Assets_TWD": round(tw_val_twd, 0),
-                "US_Assets_TWD": round(us_val_twd, 0), "Total_Cost_TWD": round(tot_cost_twd, 0),
-                "Net_PnL_TWD": round(tot_val_twd - tot_cost_twd, 0), "USD_TWD": fx_rate
-            }])
-            if os.path.exists("asset_history.csv"):
-                old = pd.read_csv("asset_history.csv")
-                new_snap = pd.concat([old[old["Date"] != now_str], new_snap], ignore_index=True)
-            new_snap.to_csv("asset_history.csv", index=False, encoding="utf-8-sig")
-            st.cache_data.clear()
-            st.success(f"已紀錄 {time_str} 總資產：${tot_val_twd:,.0f}")
-
-    df_hist = build_reconstructed_history(fx_rate)
-    if not df_hist.empty:
-        df_plot = df_hist.copy()
-        df_plot["Date_dt"] = pd.to_datetime(df_plot["Date"])
-        df_plot = df_plot.set_index("Date_dt").sort_index()
-        if timeframe == "日線":
-            df_view = df_plot.tail(60).reset_index()
-            x_col = "Date"
-        elif timeframe == "月線":
-            df_view = df_plot.resample("ME").last().dropna().reset_index()
-            df_view["Month"] = df_view["Date_dt"].dt.strftime("%Y-%m")
-            x_col = "Month"
-        else:
-            df_view = df_plot.resample("YE").last().dropna().reset_index()
-            df_view["Year"] = df_view["Date_dt"].dt.strftime("%Y年")
-            x_col = "Year"
-
-        fig_asset = go.Figure()
-        fig_asset.add_trace(go.Scatter(x=df_view[x_col], y=df_view["Total_TWD"], mode="lines+markers", name="總資產(台幣)", line=dict(color="#00E676", width=3), fill="tozeroy", fillcolor="rgba(0, 230, 118, 0.1)"))
-        fig_asset.add_trace(go.Scatter(x=df_view[x_col], y=df_view["TW_Assets_TWD"], mode="lines", name="台股部位", line=dict(color="#2979FF", width=1.8, dash="dot")))
-        fig_asset.add_trace(go.Scatter(x=df_view[x_col], y=df_view["US_Assets_TWD"], mode="lines", name="美股部位", line=dict(color="#FF9100", width=1.8, dash="dot")))
-        fig_asset.add_hline(y=tot_cost_twd, line_dash="dash", line_color="#FFFFFF", annotation_text=f"總成本 ${tot_cost_twd:,.0f}")
-        fig_asset.update_layout(title=f"跨市場總資產變化折線圖 ({timeframe})", height=360, margin=dict(t=40, b=20, l=10, r=10), hovermode="x unified")
-        st.plotly_chart(fig_asset, use_container_width=True)
-
-    st.subheader("📋 三券商全持股明細一覽")
-    df_show = pd.DataFrame([
-        {
-            "券商": r["broker"], "標的": f"{r['id']} {r['name']}", "幣別": r["curr"],
-            "現價": r["cp"], "均價": r["avg_cost"], "股數/單位": r["shares"],
-            "台幣市值": round(r["m_twd"]), "台幣損益": round(r["prof_twd"]),
-            "報酬率": f"{r['prof_pct']:+.1f}%"
-        } for r in all_rows
-    ])
-    st.dataframe(df_show, use_container_width=True, hide_index=True)
 
 # -------------------- 分頁 1：盤中即時戰情 --------------------
 with tab_live:
@@ -617,58 +448,32 @@ with tab_live:
     </div>
     """, unsafe_allow_html=True)
 
-    # 現貨部位計算
+    # 頂部預算基準提示 (純試算，無個人庫存)
+    st.info(f"💵 **目前 60/40 單批建倉預算基準 (20%)**：**${dry_powder*0.2:,.0f} 元**（總預備金 ${dry_powder:,.0f} 元，可於左上角側邊欄調整）")
+
+    # 台股核心標的 60/40 策略卡片
     rows = []
-    tot_cost, tot_val, lev_val = 0, 0, 0
-    for item in [x for x in PORTFOLIO if x['curr'] == 'TWD' and x['yf_id'] != 'FUND_UPAMC']:
+    for item in TW_WATCHLIST:
         d = analyze_ticker(item['yf_id'], breakout_days)
-        cp = d['price'] if d else item['avg_cost']
-        c_tot = item['avg_cost'] * item['shares']
-        m_val = cp * item['shares']
-        prof = m_val - c_tot
-        prof_pct = (prof / c_tot * 100) if c_tot > 0 else 0
+        cp = d['price'] if d else 0
+        chg = d['day_chg'] if d else 0
         sig, adv, col = get_60_40_signal(d, item['is_lev'], rsi_oversold, bias_l1, bias_l3, vol_shrink_ratio, vol_breakout_ratio, dry_powder, is_anomaly_active)
+        rows.append({**item, "cp": cp, "chg": chg, "sig": sig, "adv": adv, "col": col, "d": d})
 
-        tot_cost += c_tot
-        tot_val += m_val
-        if item['is_lev']:
-            lev_val += m_val
-
-        rows.append({
-            **item, "cp": cp, "chg": d['day_chg'] if d else 0, "m_val": m_val, 
-            "prof": prof, "prof_pct": prof_pct, "sig": sig, "adv": adv, "col": col, "d": d
-        })
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("💰 現貨總市值", f"${tot_val:,.0f}", f"{tot_val-tot_cost:+,.0f} ({(tot_val-tot_cost)/tot_cost*100:+.2f}%)")
-    c2.metric("⚡ 00685L 正2佔比", f"{lev_val/tot_val*100:.1f}%", "目標 50% (槓桿核心)")
-    c3.metric("💵 單批加碼基準 (20%)", f"${dry_powder*0.2:,.0f}", f"預備金 ${dry_powder:,.0f}")
-
-    st.divider()
-
-    for r in rows:
-        d = r['d']
-        tech_line = f"RSI: {d['rsi14']} | 量比: {d['vol_shrink']}x | 頸線: {d['neckline']} | 前低: {d['support']}" if d else "載入中"
-        chg_color = '#FF5252' if r['chg'] > 0 else '#00E676'
-        prof_color = '#FF5252' if r['prof'] > 0 else '#00E676'
+        tech_line = f"RSI: {d['rsi14']} | 量比: {d['vol_shrink']}x | 頸線: {d['neckline']} | 前低: {d['support']} | 20週乖離: {d['bias_20w']:+.1f}%" if d else "載入中"
+        chg_color = '#FF5252' if chg > 0 else '#00E676'
         st.markdown(f"""
-        <div style="background-color:#161B22; padding:16px; border-radius:12px; border-left: 6px solid {r['col']}; margin-bottom:14px;">
+        <div style="background-color:#161B22; padding:16px; border-radius:12px; border-left: 6px solid {col}; margin-bottom:14px;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-                <span style="font-size:18px; font-weight:bold; color:#FFFFFF;">{r['id']} {r['name']}</span>
+                <span style="font-size:18px; font-weight:bold; color:#FFFFFF;">{item['id']} {item['name']}</span>
                 <span style="font-size:16px; font-weight:bold; color:{chg_color};">
-                    {r['cp']} ({r['chg']:+.2f}%)
+                    {cp} ({chg:+.2f}%)
                 </span>
             </div>
-            <div style="margin-top:8px; font-size:15px; font-weight:bold; color:{r['col']};">{r['sig']}</div>
-            <div style="font-size:13px; color:#E0E0E0; margin-top:4px;">👉 {r['adv']}</div>
+            <div style="margin-top:8px; font-size:15px; font-weight:bold; color:{col};">{sig}</div>
+            <div style="font-size:13px; color:#E0E0E0; margin-top:4px;">👉 {adv}</div>
             <div style="font-size:12px; color:#90CAF9; margin-top:8px; background-color:#0D1117; padding:6px 10px; border-radius:6px;">
                 📊 盤中指標：{tech_line}
-            </div>
-            <div style="font-size:12px; color:#8B949E; margin-top:8px; display:flex; justify-content:space-between;">
-                <span>均價 {r['avg_cost']} ｜ 持有 {r['shares']//1000} 張</span>
-                <span style="color:{prof_color}; font-weight:bold;">
-                    損益: {r['prof']:+,.0f} ({r['prof_pct']:+.1f}%)
-                </span>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -681,7 +486,7 @@ with tab_backtest:
     bt_years = st.radio("選擇回測時間跨度：", [5, 10, 20], index=2, horizontal=True, format_func=lambda x: f"過去 {x} 年")
     
     with st.spinner("正在運算歷史大盤回測數據..."):
-                df_trades, df_eq = run_tmf_historical_backtest(years_back=bt_years, stop_pct=2.2)
+        df_trades, df_eq = run_tmf_historical_backtest(years_back=bt_years, stop_pct=2.2)
         
     if df_trades is not None and not df_trades.empty:
         total_trades = len(df_trades)
@@ -717,9 +522,9 @@ with tab_backtest:
     else:
         st.warning("歷史數據載入異常或該區間無觸發交易，請稍後再試。")
 
-# -------------------- 分頁 3：持股技術防線線圖 --------------------
+# -------------------- 分頁 3：技術防線線圖 --------------------
 with tab_chart:
-    st.subheader("📈 個股與 ETF 頸線突破、前低支撐與成本線")
+    st.subheader("📈 個股與 ETF 頸線突破、前低支撐線圖")
     sel = st.selectbox("選擇標的檢視關鍵價位：", [f"{r['id']} {r['name']}" for r in rows])
     target = next(r for r in rows if f"{r['id']} {r['name']}" == sel)
 
@@ -732,6 +537,5 @@ with tab_chart:
         ))
         fig.add_hline(y=target['d']['neckline'], line_dash="dash", line_color="#FF9100", annotation_text=f"右側突破頸線 {target['d']['neckline']}")
         fig.add_hline(y=target['d']['support'], line_dash="dash", line_color="#2979FF", annotation_text=f"回測防守前低 {target['d']['support']}")
-        fig.add_hline(y=target['avg_cost'], line_dash="dot", line_color="#FFFFFF", annotation_text=f"你的均價 {target['avg_cost']}")
         fig.update_layout(height=380, margin=dict(t=20, b=20, l=10, r=10), xaxis_rangeslider_visible=False)
         st.plotly_chart(fig, use_container_width=True)
