@@ -490,6 +490,40 @@ def run_soxl_historical_backtest():
     return pd.DataFrame(logs), pd.DataFrame(curve)
 
 # ================= 8. 主畫面渲染與三大專屬分頁 =================
+# ================= 8. 主畫面渲染與四大專屬分頁 =================
+now_tw = datetime.now(TW_TZ)
+st.title("🎯 台美雙核心策略指揮中心")
+st.caption(f"台灣時間：{now_tw.strftime('%Y-%m-%d %H:%M:%S')} ｜ 🇹🇼 台股(00685L/微台) ＋ 🇺🇸 美股費半(SOXL) 最佳化參數鎖定版")
+
+if st.button("🔄 即時更新台股大盤、美股費半 (^SOX) 與雙市場操作建議"):
+    st.cache_data.clear()
+    st.rerun()
+
+# 全域黑天鵝熔斷燈號 (補回這段定義 is_anomaly_active)
+alerts, us_metrics = check_anomaly_regime()
+if manual_event_lock:
+    alerts.insert(0, "🔒 已手動開啟「重大事件冷靜期」：強制凍結台美左側摸底買單")
+is_anomaly_active = len(alerts) > 0
+
+if is_anomaly_active:
+    st.markdown(f"""
+    <div style="background-color:#4A1010; border:2px solid #FF1744; border-radius:12px; padding:14px; margin-bottom:14px;">
+        <div style="font-size:17px; font-weight:bold; color:#FF8A80;">🚨 【全域非常態熔斷觸發｜啟動黑天鵝保護】</div>
+        <div style="font-size:13px; color:#FFFFFF; margin-top:5px;">{"<br>".join(alerts)}</div>
+    </div>
+    """, unsafe_allow_html=True)
+else:
+    nvda_s = f"NVDA: {us_metrics.get('NVDA',{}).get('chg','N/A')}%" if 'NVDA' in us_metrics else ""
+    tsm_s = f"TSM: {us_metrics.get('TSM',{}).get('chg','N/A')}%" if 'TSM' in us_metrics else ""
+    mu_s = f"MU: {us_metrics.get('MU',{}).get('chg','N/A')}%" if 'MU' in us_metrics else ""
+    vix_s = f"VIX: {us_metrics.get('^VIX',{}).get('price','N/A')}" if '^VIX' in us_metrics else ""
+    st.markdown(f"""
+    <div style="background-color:#0D2818; border:1px solid #00E676; border-radius:10px; padding:10px 14px; margin-bottom:14px;">
+        <span style="font-size:14px; font-weight:bold; color:#00E676;">✅ 雙市場波動常態（閉環調節與 60/40 策略正常運作）</span>
+        <span style="font-size:12px; color:#B9F6CA; float:right;">{nvda_s} ｜ {tsm_s} ｜ {mu_s} ｜ {vix_s}</span>
+    </div>
+    """, unsafe_allow_html=True)
+
 tab_live, tab_bt_tw, tab_bt_us, tab_charts = st.tabs([
     "🎯 台美即時操作建議",
     "🇹🇼 台股 20年微台避險回測",
