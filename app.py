@@ -418,25 +418,10 @@ with tab_live:
         </div>
         """, unsafe_allow_html=True)
 
-    # 微台 1 口空方避險指揮中心
+        # 1. 抓取台股加權指數數據
     taiex_d = analyze_ticker("^TWII", breakout_days)
-    tmf_sig, tmf_adv, tmf_col = get_tmf_hedge_signal(
-        taiex_d, is_anomaly_active, has_tmf_short, tmf_entry_price, tmf_max_profit, tmf_stop_pts, vol_shrink_ratio
-    )
-    idx_str = f"{taiex_d['price']:,.0f} ({taiex_d['day_chg']:+.2f}%)" if taiex_d else "載入中"
 
-    st.markdown(f"""
-    <div style="background-color:#1C2331; border:2px solid {tmf_col}; border-radius:12px; padding:16px; margin-bottom:16px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:17px; font-weight:bold; color:#FFD54F;">⚔️ 微型臺指期貨 (1口) 低頻率避險監控</span>
-            <span style="font-size:15px; font-weight:bold; color:#FFFFFF;">加權指數：{idx_str}</span>
-        </div>
-        <div style="margin-top:8px; font-size:15px; font-weight:bold; color:{tmf_col};">{tmf_sig}</div>
-        <div style="font-size:13px; color:#E0E0E0; margin-top:4px;">👉 {tmf_adv}</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    # 頂部大盤核心數據與操作建議 (取代原本的個股清單)
+    # 2. 頂部大盤核心數據儀表板
     if taiex_d:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("🇹🇼 加權指數現價", f"{taiex_d['price']:,.0f}", f"{taiex_d['day_chg']:+.2f}%")
@@ -445,15 +430,31 @@ with tab_live:
         c4.metric("📊 RSI(14) / 量比", f"RSI {taiex_d['rsi14']}", f"3日均量比 {taiex_d['vol_shrink']}x")
 
     st.divider()
-    st.subheader("📢 今日大盤最終操作建議（現貨／加權正2 60/40 策略）")
 
+    # 3. 整合所有最終操作建議在同一個視覺區塊 (現貨/正2 + 微台避險)
+    st.subheader("📢 今日大盤最終操作建議（現貨＋期貨雙向指令）")
+
+    # (A) 現貨 / 加權正2 60/40 建議卡片
     spot_sig, spot_adv, spot_col = get_60_40_signal(
         taiex_d, False, rsi_oversold, bias_l1, bias_l3, vol_shrink_ratio, vol_breakout_ratio, dry_powder, is_anomaly_active
     )
     st.markdown(f"""
-    <div style="background-color:#161B22; border:2px solid {spot_col}; border-radius:12px; padding:18px; margin-bottom:16px;">
-        <div style="font-size:18px; font-weight:bold; color:{spot_col};">{spot_sig}</div>
+    <div style="background-color:#161B22; border:2px solid {spot_col}; border-radius:12px; padding:16px; margin-bottom:14px;">
+        <div style="font-size:13px; color:#90CAF9; font-weight:bold; margin-bottom:4px;">📈 【現貨 ／ 加權正2 (60/40 建倉策略)】</div>
+        <div style="font-size:17px; font-weight:bold; color:{spot_col};">{spot_sig}</div>
         <div style="font-size:14px; color:#FFFFFF; margin-top:6px;">👉 {spot_adv}</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # (B) 微型臺指期貨 (1口) 避險建議卡片
+    tmf_sig, tmf_adv, tmf_col = get_tmf_hedge_signal(
+        taiex_d, is_anomaly_active, has_tmf_short, tmf_entry_price, tmf_max_profit, tmf_stop_pts, vol_shrink_ratio
+    )
+    st.markdown(f"""
+    <div style="background-color:#1C2331; border:2px solid {tmf_col}; border-radius:12px; padding:16px; margin-bottom:16px;">
+        <div style="font-size:13px; color:#FFD54F; font-weight:bold; margin-bottom:4px;">⚔️ 【期貨避險 ／ 微型臺指期貨 (1口) 空方監控】</div>
+        <div style="font-size:17px; font-weight:bold; color:{tmf_col};">{tmf_sig}</div>
+        <div style="font-size:14px; color:#E0E0E0; margin-top:6px;">👉 {tmf_adv}</div>
     </div>
     """, unsafe_allow_html=True)
 
